@@ -7,7 +7,7 @@ name = "zanella-record"
 version = "0.1.0"
 description = "Raccolta video SVO2 per la postazione di pressofusione"
 requires-python = ">=3.10"
-dependencies = ["numpy>=1.24,<3"]
+dependencies = ["numpy>=1.24,<2"]
 
 [project.optional-dependencies]
 pose = ["ultralytics>=8.3,<9"]

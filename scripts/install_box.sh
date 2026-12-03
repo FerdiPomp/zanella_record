@@ -8,8 +8,10 @@ APP_GROUP="$(id -gn)"
 
 cd "$PROJECT_DIR"
 python3 -m venv --system-site-packages .venv
-if ! .venv/bin/python -c 'import pyzed.sl; import torch; import torchvision; import cv2; import numpy' >/dev/null 2>&1; then
-  echo "Prerequisiti mancanti: servono ZED SDK con pyzed e PyTorch/torchvision compatibili con JetPack." >&2
+# Il wheel PyTorch Jetson 2.8.0 in uso richiede l'ABI NumPy 1.x per .numpy()/from_numpy().
+.venv/bin/python -m pip install 'numpy==1.26.4'
+if ! .venv/bin/python -c 'import pyzed.sl; import torch; import torchvision; import cv2; import numpy'; then
+  echo "Prerequisiti mancanti o incompatibili: servono ZED SDK con pyzed, OpenCV e PyTorch/torchvision compatibili con JetPack e NumPy 1.26.4." >&2
   echo "Esegui: .venv/bin/python -m zanella_record diagnose --data-dir '$DATA_DIR'" >&2
   echo "Installa prima i pacchetti NVIDIA/Stereolabs per le versioni rilevate; poi rilancia questo script." >&2
   exit 1
@@ -28,17 +30,20 @@ Path(sys.argv[1]).write_text("".join(
     f"{name}=={version(name)}\n" for name in ("torch", "torchvision", "numpy")
 ))
 PY
-.venv/bin/python -m pip install --constraint "$CONSTRAINTS_FILE" '.[pose]'
+.venv/bin/python -m pip install --constraint "$CONSTRAINTS_FILE" 'ultralytics>=8.3,<9'
 .venv/bin/python -c 'import pyzed.sl, torch, torchvision, cv2, numpy, ultralytics'
 .venv/bin/python - <<'PY'
+import numpy as np
 import torch
 from torchvision.ops import nms
 
+array = np.array([1.0], dtype=np.float32)
+assert torch.from_numpy(array).numpy()[0] == 1.0, "Conversione NumPy/PyTorch non funzionante"
 assert torch.cuda.is_available(), "PyTorch senza CUDA sulla ZED Box"
 boxes = torch.tensor([[0, 0, 2, 2], [0, 0, 1, 1]], dtype=torch.float32, device="cuda")
 scores = torch.tensor([1, 0.5], device="cuda")
 assert nms(boxes, scores, 0.5).tolist() == [0, 1], "Torchvision NMS CUDA non funzionante"
-print("PyTorch e Torchvision CUDA verificati:", torch.__version__, torch.version.cuda)
+print("NumPy, PyTorch e Torchvision CUDA verificati:", np.__version__, torch.__version__, torch.version.cuda)
 PY
 mkdir -p "$DATA_DIR/models"
 if [ ! -f "$DATA_DIR/config.json" ]; then
