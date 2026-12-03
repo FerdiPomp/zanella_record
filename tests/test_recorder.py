@@ -109,3 +109,15 @@ def test_rotation_waits_until_observed_activity_ends(tmp_path, monkeypatch):
     assert rec.segment_id != first_id
     rec._close_camera()
     rec.catalog.close()
+
+
+def test_frame_gap_status_clears_after_stable_capture(tmp_path, monkeypatch):
+    monkeypatch.setattr("zanella_record.recorder.in_schedule", lambda *_: True)
+    rec = Recorder(tmp_path, camera_factory=FakeCamera, pose_factory=FakePose)
+    rec._disk_ok = lambda: True
+    rec.catalog.status("frame_gap", "Discontinuità frame: 133.3 ms")
+    rec.last_gap = time.time() - 11
+    rec.step()
+    assert rec.catalog.statuses()["frame_gap"] == ""
+    rec._close_camera()
+    rec.catalog.close()

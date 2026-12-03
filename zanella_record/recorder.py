@@ -37,6 +37,7 @@ class Recorder:
         self.segment_id = None
         self.segment_start = 0.0
         self.last_frame_ns = None
+        self.last_gap = 0.0
         self.next_analysis = 0.0
         self.next_config = 0.0
         self.next_status = 0.0
@@ -201,6 +202,7 @@ class Recorder:
             if gap_ms <= 0 or gap_ms > max(70, 1_600 / self.config["fps"]):
                 message = f"Discontinuità frame: {gap_ms:.1f} ms"
                 self.catalog.status("frame_gap", message)
+                self.last_gap = time.time()
                 LOG.warning(message)
         self.last_frame_ns = stamp
         if need_image:
@@ -216,6 +218,9 @@ class Recorder:
                 self._finish_segment()
                 self._begin_segment()
         if now >= self.next_status:
+            if self.last_gap and now - self.last_gap >= 10:
+                self.catalog.status("frame_gap", "")
+                self.last_gap = 0.0
             self.catalog.status("last_frame", datetime.now(timezone.utc).isoformat())
             self.catalog.reconcile(now, self.config["pre_seconds"])
             self._status("registrazione")
