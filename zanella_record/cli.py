@@ -7,6 +7,7 @@ import logging
 import os
 import platform
 import shutil
+import statistics
 import subprocess
 import time
 import uuid
@@ -139,28 +140,26 @@ def inspect_probes(root: Path):
             raise SystemExit(f"Apertura SVO2 fallita ({path}): {result}")
         try:
             declared = camera.get_svo_number_of_frames()
-            fps = camera.get_init_parameters().camera_fps
-            limit = max(70, 1_600 / fps)
-            first = last = None
-            count = 0
-            bad_gaps = []
+            stamps = []
             while True:
                 result = camera.grab()
                 if result == sl.ERROR_CODE.END_OF_SVOFILE_REACHED:
                     break
                 if result != sl.ERROR_CODE.SUCCESS:
                     raise RuntimeError(f"Lettura SVO2 fallita ({path}): {result}")
-                stamp = int(camera.get_timestamp(sl.TIME_REFERENCE.IMAGE).get_nanoseconds())
-                if last is not None:
-                    gap = (stamp - last) / 1e6
-                    if gap <= 0 or gap > limit:
-                        bad_gaps.append((count, gap))
-                first = stamp if first is None else first
-                last = stamp
-                count += 1
-            if not count:
-                raise RuntimeError(f"SVO2 vuoto: {path}")
-            print(f"{path}: frame_letti={count}, frame_dichiarati={declared}, fps={fps}, primo_ns={first}, ultimo_ns={last}")
+                stamps.append(int(camera.get_timestamp(sl.TIME_REFERENCE.IMAGE).get_nanoseconds()))
+            if len(stamps) < 2:
+                raise RuntimeError(f"SVO2 con meno di due frame: {path}")
+            deltas = [b - a for a, b in zip(stamps, stamps[1:])]
+            valid_deltas = [delta for delta in deltas if delta > 0]
+            if not valid_deltas:
+                raise RuntimeError(f"Timestamp SVO2 non validi: {path}")
+            period_ns = statistics.median(valid_deltas)
+            limit = max(70, 1.6 * period_ns / 1e6)
+            bad_gaps = [(i, round(delta / 1e6, 1)) for i, delta in enumerate(deltas, 1)
+                        if delta <= 0 or delta / 1e6 > limit]
+            first, last = stamps[0], stamps[-1]
+            print(f"{path}: frame_letti={len(stamps)}, frame_dichiarati={declared}, fps_da_timestamp={1e9 / period_ns:.2f}, primo_ns={first}, ultimo_ns={last}")
             print(f"  gap_interni_oltre_{limit:.0f}ms={bad_gaps[:10]}{'...' if len(bad_gaps) > 10 else ''}")
             if previous_last is not None:
                 print(f"  gap_fra_file={(first - previous_last) / 1e6:.1f} ms")

@@ -59,7 +59,7 @@ def test_inspect_probes_reads_recorded_frames_and_interfile_gap(tmp_path, monkey
             return 2
 
         def get_init_parameters(self):
-            return types.SimpleNamespace(camera_fps=15)
+            return types.SimpleNamespace(camera_fps=0)
 
         def grab(self):
             if self.position == len(self.stamps):
@@ -87,4 +87,5 @@ def test_inspect_probes_reads_recorded_frames_and_interfile_gap(tmp_path, monkey
     inspect_probes(tmp_path)
     output = capsys.readouterr().out
     assert output.count("frame_letti=2, frame_dichiarati=2") == 2
+    assert output.count("fps_da_timestamp=15.00") == 2
     assert "gap_fra_file=266.7 ms" in output
