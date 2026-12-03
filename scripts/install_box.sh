@@ -105,6 +105,6 @@ EOF
 sudo install -m 644 "$UNIT_TMP_DIR/zanella-record.service" /etc/systemd/system/zanella-record.service
 sudo install -m 644 "$UNIT_TMP_DIR/zanella-web.service" /etc/systemd/system/zanella-web.service
 sudo systemctl daemon-reload
-sudo systemctl enable --now zanella-record.service zanella-web.service
+sudo systemctl enable zanella-record.service zanella-web.service
 sudo systemctl restart zanella-record.service zanella-web.service
 echo "Servizi avviati. Apri http://<IP_ZED_BOX>:8080/ dalla rete privata."
