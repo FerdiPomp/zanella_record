@@ -27,11 +27,12 @@ La pagina non ha password applicativa e ascolta su tutte le interfacce. Limitare
 python3 -m zanella_record diagnose --data-dir ./data
 python3 -m zanella_record apply-scene --data-dir ./data
 python3 -m zanella_record probe-camera --data-dir ./data --seconds 10
+python3 -m zanella_record inspect-probes --data-dir ./data
 sudo systemctl status zanella-record zanella-web
 sudo journalctl -u zanella-record -f
 ```
 
-`probe-camera` va eseguito con il registratore fermo e quando la postazione non lavora: apre la camera, produce due SVO2 da 10 secondi in `data/probes/` e stampa risoluzione reale, fps e gap di timestamp, compreso quello fra i due file. Se il servizio è già installato, usare `sudo systemctl stop zanella-record`, eseguire la prova e poi `sudo systemctl start zanella-record`. I due file di prova non vengono cancellati automaticamente.
+`probe-camera` va eseguito con il registratore fermo e quando la postazione non lavora: apre la camera, produce due SVO2 da 10 secondi in `data/probes/` e stampa risoluzione reale, fps e gap di timestamp, distinguendo gli intervalli interni da quello fra i file. `inspect-probes` rilegge i due SVO2 più recenti e confronta frame dichiarati/letti e timestamp salvati; non richiede la camera libera. Se il servizio è già installato, usare `sudo systemctl stop zanella-record`, eseguire la prova di registrazione e poi `sudo systemctl start zanella-record`. I file di prova non vengono cancellati automaticamente.
 
 `data/record.log` e `data/web.log` sono log persistenti a rotazione. `data/clips/` contiene le clip da copiare sul PC. `data/temporary/` contiene i segmenti in corso e i file interrotti da verificare manualmente. Non cancellare `data/catalog.sqlite3` mentre i servizi sono attivi. La pagina permette solo di eliminare clip già finalizzate; nessun endpoint scarica SVO2.
 

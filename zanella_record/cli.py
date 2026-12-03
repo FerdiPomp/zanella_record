@@ -88,6 +88,7 @@ def probe_camera(root: Path, seconds: int):
             path = folder / f"probe_{time.strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:8]}_{number}.svo2"
             frames = 0
             gaps = []
+            inter_segment_gap = None
             shape = None
             camera.start(path)
             started = time.monotonic()
@@ -97,7 +98,11 @@ def probe_camera(root: Path, seconds: int):
                     if frame is not None:
                         shape = frame.shape
                     if previous_stamp is not None:
-                        gaps.append((stamp - previous_stamp) / 1e6)
+                        gap = (stamp - previous_stamp) / 1e6
+                        if frames == 0:
+                            inter_segment_gap = gap
+                        else:
+                            gaps.append(gap)
                     previous_stamp = stamp
                     frames += 1
             finally:
@@ -106,21 +111,73 @@ def probe_camera(root: Path, seconds: int):
             print(f"Segmento {number}: {path}")
             print(f"  frame={frames}, durata={elapsed:.2f}s, fps_effettivi={frames/elapsed:.2f}, immagine={shape}")
             gap_limit = max(70, 1_600 / config["fps"])
-            print(f"  dimensione={path.stat().st_size / 1024**2:.1f} MiB, gap_iniziale={gaps[0] if gaps else 0:.1f} ms, gap_massimo={max(gaps, default=0):.1f} ms, gap_oltre_{gap_limit:.0f}ms={sum(g<=0 or g>gap_limit for g in gaps)}")
+            print(f"  dimensione={path.stat().st_size / 1024**2:.1f} MiB, gap_primi_frame={gaps[0] if gaps else 0:.1f} ms, gap_massimo_interno={max(gaps, default=0):.1f} ms, gap_interni_oltre_{gap_limit:.0f}ms={sum(g<=0 or g>gap_limit for g in gaps)}")
+            if inter_segment_gap is not None:
+                print(f"  gap_fra_segmenti={inter_segment_gap:.1f} ms")
         print("Controlla la riproducibilità dei due SVO2 prima dell'uso operativo.")
     finally:
         camera.close()
 
 
+def inspect_probes(root: Path):
+    """Legge i due SVO2 più recenti per verificare frame e timestamp salvati."""
+    import pyzed.sl as sl
+
+    paths = sorted((root / "probes").glob("*.svo2"))[-2:]
+    if len(paths) != 2:
+        raise SystemExit("Servono almeno due SVO2 in data/probes")
+    previous_last = None
+    for path in paths:
+        source = sl.InputType()
+        source.set_from_svo_file(str(path))
+        init = sl.InitParametersOne()
+        init.input = source
+        init.svo_real_time_mode = False
+        camera = sl.CameraOne()
+        result = camera.open(init)
+        if result != sl.ERROR_CODE.SUCCESS:
+            raise SystemExit(f"Apertura SVO2 fallita ({path}): {result}")
+        try:
+            declared = camera.get_svo_number_of_frames()
+            fps = camera.get_init_parameters().camera_fps
+            limit = max(70, 1_600 / fps)
+            first = last = None
+            count = 0
+            bad_gaps = []
+            while True:
+                result = camera.grab()
+                if result == sl.ERROR_CODE.END_OF_SVOFILE_REACHED:
+                    break
+                if result != sl.ERROR_CODE.SUCCESS:
+                    raise RuntimeError(f"Lettura SVO2 fallita ({path}): {result}")
+                stamp = int(camera.get_timestamp(sl.TIME_REFERENCE.IMAGE).get_nanoseconds())
+                if last is not None:
+                    gap = (stamp - last) / 1e6
+                    if gap <= 0 or gap > limit:
+                        bad_gaps.append((count, gap))
+                first = stamp if first is None else first
+                last = stamp
+                count += 1
+            if not count:
+                raise RuntimeError(f"SVO2 vuoto: {path}")
+            print(f"{path}: frame_letti={count}, frame_dichiarati={declared}, fps={fps}, primo_ns={first}, ultimo_ns={last}")
+            print(f"  gap_interni_oltre_{limit:.0f}ms={bad_gaps[:10]}{'...' if len(bad_gaps) > 10 else ''}")
+            if previous_last is not None:
+                print(f"  gap_fra_file={(first - previous_last) / 1e6:.1f} ms")
+            previous_last = last
+        finally:
+            camera.close()
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Registrazione ZED X One")
-    parser.add_argument("command", choices=["diagnose", "probe-camera", "apply-scene", "record", "web"])
+    parser.add_argument("command", choices=["diagnose", "probe-camera", "inspect-probes", "apply-scene", "record", "web"])
     parser.add_argument("--data-dir", type=Path, default=Path(os.environ.get("ZANELLA_DATA_DIR", "./data")))
     parser.add_argument("--seconds", type=int, default=10, help="secondi per segmento nella prova camera")
     args = parser.parse_args(argv)
     args.data_dir.mkdir(parents=True, exist_ok=True)
     handlers = [logging.StreamHandler()]
-    if args.command not in ("diagnose", "apply-scene", "probe-camera"):
+    if args.command not in ("diagnose", "apply-scene", "probe-camera", "inspect-probes"):
         handlers.append(RotatingFileHandler(args.data_dir / f"{args.command}.log", maxBytes=5_000_000, backupCount=3))
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s", handlers=handlers)
     if args.command == "diagnose":
@@ -132,6 +189,8 @@ def main(argv=None):
         if not 3 <= args.seconds <= 60:
             parser.error("--seconds deve essere tra 3 e 60")
         probe_camera(args.data_dir, args.seconds)
+    elif args.command == "inspect-probes":
+        inspect_probes(args.data_dir)
     elif args.command == "record":
         from .recorder import Recorder
         Recorder(args.data_dir).run()
