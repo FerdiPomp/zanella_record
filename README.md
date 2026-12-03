@@ -4,8 +4,17 @@ Tool di raccolta SVO2 per una ZED X One su ZED Box Mini. Registra segmenti tempo
 
 ## Preparazione della Box
 
-1. Copiare questa cartella sulla Box. Verificare che ZED SDK e `pyzed` supportino `CameraOne` e che PyTorch sia installato per la versione di JetPack presente. I numeri di versione non sono ancora noti: eseguire `python3 -m zanella_record diagnose --data-dir ./data` per rilevarli. Le istruzioni ufficiali per `pyzed` sono nella [guida Stereolabs](https://docs.stereolabs.com/docs/development/api-languages/python); per PyTorch/Ultralytics su Jetson usare la [guida Ultralytics](https://docs.ultralytics.com/guides/nvidia-jetson/). Non usare un wheel PyTorch per una versione JetPack diversa.
-2. Eseguire `bash scripts/install_box.sh`. Lo script verifica i prerequisiti, installa il tool e Ultralytics nella venv mantenendo le versioni già presenti di PyTorch, Torchvision e NumPy, scarica `yolo11n-pose.pt` e crea due servizi `systemd`. Richiede rete per i pacchetti e il modello, e `sudo` per i servizi. Se i prerequisiti non sono presenti o PyTorch non vede CUDA, si ferma prima di modificare i servizi.
+1. Copiare questa cartella sulla Box. La diagnosi del 3 dicembre 2026 ha confermato JetPack 6.2.1/L4T 36.4.7, Python 3.10, ZED SDK 5.0.7, `CameraOne` e la camera; mancano PyTorch e Torchvision. Con la postazione ferma, eseguire prima `python3 -m zanella_record probe-camera --data-dir ./data --seconds 10`: la prova richiede solo lo ZED SDK già presente. Se 4K/15 fps e i due SVO2 risultano corretti, creare la venv e installare i wheel Jetson per CUDA 12.6:
+
+   ```bash
+   python3 -m venv --system-site-packages .venv
+   .venv/bin/python -m pip install --only-binary=:all: --index-url https://pypi.jetson-ai-lab.io/jp6/cu126/+simple/ 'torch==2.8.0' 'torchvision==0.23.0'
+   .venv/bin/python -c 'import torch, torchvision; print(torch.__version__, torchvision.__version__, torch.version.cuda, torch.cuda.is_available())'
+   ```
+
+   La coppia 2.8/0.23 è nella [matrice ufficiale Torchvision](https://github.com/pytorch/vision#installation). Il repository di wheel è [Jetson AI Lab](https://pypi.jetson-ai-lab.io/); per una versione diversa di JetPack/CUDA, verificare prima la compatibilità. La [guida Ultralytics per Jetson](https://docs.ultralytics.com/guides/nvidia-jetson/) avverte che i wheel PyTorch generici di PyPI possono non essere adatti alla piattaforma.
+
+2. Eseguire `bash scripts/install_box.sh`. Lo script verifica i prerequisiti, installa il tool e Ultralytics nella venv mantenendo le versioni già presenti di PyTorch, Torchvision e NumPy, scarica `yolo11n-pose.pt` e crea due servizi `systemd`. Richiede rete per i pacchetti e il modello, e `sudo` per i servizi. Se i prerequisiti o le operazioni CUDA di PyTorch/Torchvision non funzionano, si ferma prima di modificare i servizi.
 3. Aprire `http://<IP_BOX>:8080/` dalla rete privata e controllare il poligono iniziale sul frame. La ROI copre forno, pressa e passaggio dell'operatore a destra, secondo i PNG forniti. Correggerla dopo aver visto un ciclo reale. Se il frame non appare, verificare il servizio camera e l'orario.
 
 Su un'installazione precedente, `data/config.json` viene preservato. Per applicare esplicitamente la nuova ROI e il profilo 4K/15 fps senza cambiare orari, rete e margini, usare `python3 -m zanella_record apply-scene --data-dir ./data` dalla cartella del progetto, poi riavviare il registratore. Il comando sostituisce un'eventuale ROI già calibrata: farne una copia prima, se serve conservarla.

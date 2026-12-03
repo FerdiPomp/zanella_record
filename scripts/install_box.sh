@@ -30,7 +30,16 @@ Path(sys.argv[1]).write_text("".join(
 PY
 .venv/bin/python -m pip install --constraint "$CONSTRAINTS_FILE" -e '.[pose]'
 .venv/bin/python -c 'import pyzed.sl, torch, torchvision, cv2, numpy, ultralytics'
-.venv/bin/python -c 'import torch; assert torch.cuda.is_available(), "PyTorch senza CUDA sulla ZED Box"'
+.venv/bin/python - <<'PY'
+import torch
+from torchvision.ops import nms
+
+assert torch.cuda.is_available(), "PyTorch senza CUDA sulla ZED Box"
+boxes = torch.tensor([[0, 0, 2, 2], [0, 0, 1, 1]], dtype=torch.float32, device="cuda")
+scores = torch.tensor([1, 0.5], device="cuda")
+assert nms(boxes, scores, 0.5).tolist() == [0, 1], "Torchvision NMS CUDA non funzionante"
+print("PyTorch e Torchvision CUDA verificati:", torch.__version__, torch.version.cuda)
+PY
 mkdir -p "$DATA_DIR/models"
 if [ ! -f "$DATA_DIR/config.json" ]; then
   .venv/bin/python -m zanella_record apply-scene --data-dir "$DATA_DIR"
