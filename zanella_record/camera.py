@@ -19,6 +19,7 @@ class ZedOneCamera:
         if result != sl.ERROR_CODE.SUCCESS:
             raise RuntimeError(f"Apertura ZED X One fallita: {result}")
         self.image = sl.Mat()
+        self.preview_resolution = sl.Resolution(640, 360)
         self.recording = False
 
     def start(self, path):
@@ -36,7 +37,9 @@ class ZedOneCamera:
         stamp = self.camera.get_timestamp(self.sl.TIME_REFERENCE.IMAGE).get_nanoseconds()
         frame = None
         if image:
-            self.camera.retrieve_image(self.image)
+            result = self.camera.retrieve_image(self.image, resolution=self.preview_resolution)
+            if result != self.sl.ERROR_CODE.SUCCESS:
+                raise RuntimeError(f"Anteprima ZED fallita: {result}")
             frame = np.ascontiguousarray(self.image.get_data()[:, :, :3])
         return frame, int(stamp)
 

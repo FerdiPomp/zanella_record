@@ -34,7 +34,7 @@ def test_probe_creates_two_segments_and_reports_gap(tmp_path, monkeypatch, capsy
     probe_camera(tmp_path, 0.05)
     output = capsys.readouterr().out
     assert "Segmento 1" in output and "Segmento 2" in output
-    assert "immagine=(2, 3, 3)" in output
+    assert "anteprima=(2, 3, 3), SVO=HD4K" in output
     assert len(list((tmp_path / "probes").glob("*.svo2"))) == 2
 
 

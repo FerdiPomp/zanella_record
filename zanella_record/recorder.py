@@ -48,6 +48,7 @@ class Recorder:
         self.started_fps = None
         self.started_resolution = None
         self.catalog.status("state", "avvio")
+        self.catalog.status("frame_gap", "")
 
     def request_stop(self, *_):
         self.stop_requested = True

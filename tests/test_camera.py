@@ -33,8 +33,9 @@ def test_camera_one_calls_sdk_and_finalizes(monkeypatch, tmp_path):
         def get_timestamp(self, reference):
             return FakeTimestamp()
 
-        def retrieve_image(self, image):
-            events.append(("image",))
+        def retrieve_image(self, image, resolution=None):
+            events.append(("image", resolution))
+            return 0
 
         def disable_recording(self):
             events.append(("stop",))
@@ -43,7 +44,8 @@ def test_camera_one_calls_sdk_and_finalizes(monkeypatch, tmp_path):
             events.append(("close",))
 
     fake = types.SimpleNamespace(CameraOne=FakeCameraOne, InitParametersOne=lambda: types.SimpleNamespace(),
-                                 Mat=FakeMat, RESOLUTION=types.SimpleNamespace(AUTO=0, HD4K=1),
+                                 Mat=FakeMat, Resolution=lambda width, height: (width, height),
+                                 RESOLUTION=types.SimpleNamespace(AUTO=0, HD4K=1),
                                  ERROR_CODE=types.SimpleNamespace(SUCCESS=0),
                                  SVO_COMPRESSION_MODE=types.SimpleNamespace(H265=1),
                                  TIME_REFERENCE=types.SimpleNamespace(IMAGE=0),
@@ -57,3 +59,4 @@ def test_camera_one_calls_sdk_and_finalizes(monkeypatch, tmp_path):
     camera.close()
     assert [e[0] for e in events] == ["open", "record", "grab", "image", "stop", "close"]
     assert events[0] == ("open", 15, 1)
+    assert events[3] == ("image", (640, 360))

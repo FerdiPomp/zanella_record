@@ -110,7 +110,7 @@ def probe_camera(root: Path, seconds: int):
                 elapsed = time.monotonic() - started
                 camera.stop()
             print(f"Segmento {number}: {path}")
-            print(f"  frame={frames}, durata={elapsed:.2f}s, fps_effettivi={frames/elapsed:.2f}, immagine={shape}")
+            print(f"  frame={frames}, durata={elapsed:.2f}s, fps_effettivi={frames/elapsed:.2f}, anteprima={shape}, SVO={config['resolution']}")
             gap_limit = max(70, 1_600 / config["fps"])
             print(f"  dimensione={path.stat().st_size / 1024**2:.1f} MiB, gap_primi_frame={gaps[0] if gaps else 0:.1f} ms, gap_massimo_interno={max(gaps, default=0):.1f} ms, gap_interni_oltre_{gap_limit:.0f}ms={sum(g<=0 or g>gap_limit for g in gaps)}")
             if inter_segment_gap is not None:
