@@ -1,0 +1,45 @@
+# Zanella Record
+
+Tool di raccolta SVO2 per una ZED X One su ZED Box Mini. Registra segmenti temporanei durante la fascia configurata e conserva quelli vicini ad attività nella zona di lavoro. Non etichetta le azioni. La posa YOLO è attiva dalla prima acquisizione; se il modello non funziona, il registratore conserva tutti i segmenti e mostra l'errore.
+
+## Preparazione della Box
+
+1. Copiare questa cartella sulla Box. Verificare che ZED SDK e `pyzed` supportino `CameraOne` e che PyTorch sia installato per la versione di JetPack presente. I numeri di versione non sono ancora noti: eseguire `python3 -m zanella_record diagnose --data-dir ./data` per rilevarli. Le istruzioni ufficiali per `pyzed` sono nella [guida Stereolabs](https://docs.stereolabs.com/docs/development/api-languages/python); per PyTorch/Ultralytics su Jetson usare la [guida Ultralytics](https://docs.ultralytics.com/guides/nvidia-jetson/). Non usare un wheel PyTorch per una versione JetPack diversa.
+2. Eseguire `bash scripts/install_box.sh`. Lo script verifica i prerequisiti, installa il tool e Ultralytics nella venv mantenendo le versioni già presenti di PyTorch, Torchvision e NumPy, scarica `yolo11n-pose.pt` e crea due servizi `systemd`. Richiede rete per i pacchetti e il modello, e `sudo` per i servizi. Se i prerequisiti non sono presenti o PyTorch non vede CUDA, si ferma prima di modificare i servizi.
+3. Aprire `http://<IP_BOX>:8080/` dalla rete privata e controllare il poligono iniziale sul frame. La ROI copre forno, pressa e passaggio dell'operatore a destra, secondo i PNG forniti. Correggerla dopo aver visto un ciclo reale. Se il frame non appare, verificare il servizio camera e l'orario.
+
+Su un'installazione precedente, `data/config.json` viene preservato. Per applicare esplicitamente la nuova ROI e il profilo 4K/15 fps senza cambiare orari, rete e margini, usare `python3 -m zanella_record apply-scene --data-dir ./data` dalla cartella del progetto, poi riavviare il registratore. Il comando sostituisce un'eventuale ROI già calibrata: farne una copia prima, se serve conservarla.
+
+La pagina non ha password applicativa e ascolta su tutte le interfacce. Limitare l'accesso con rete privata/firewall o modificare `web_host` in `data/config.json` a `127.0.0.1` per usarla via tunnel. Dopo una modifica a `web_host` o `web_port` riavviare `zanella-web`; gli altri parametri vengono riletti dal registratore entro 5 secondi, salvo modello YOLO e FPS che richiedono riavvio/riapertura come indicato nello stato.
+
+## Comandi utili
+
+```bash
+python3 -m zanella_record diagnose --data-dir ./data
+python3 -m zanella_record apply-scene --data-dir ./data
+python3 -m zanella_record probe-camera --data-dir ./data --seconds 10
+sudo systemctl status zanella-record zanella-web
+sudo journalctl -u zanella-record -f
+```
+
+`probe-camera` va eseguito con il registratore fermo e quando la postazione non lavora: apre la camera, produce due SVO2 da 10 secondi in `data/probes/` e stampa risoluzione reale, fps e gap di timestamp, compreso quello fra i due file. Se il servizio è già installato, usare `sudo systemctl stop zanella-record`, eseguire la prova e poi `sudo systemctl start zanella-record`. I due file di prova non vengono cancellati automaticamente.
+
+`data/record.log` e `data/web.log` sono log persistenti a rotazione. `data/clips/` contiene le clip da copiare sul PC. `data/temporary/` contiene i segmenti in corso e i file interrotti da verificare manualmente. Non cancellare `data/catalog.sqlite3` mentre i servizi sono attivi. La pagina permette solo di eliminare clip già finalizzate; nessun endpoint scarica SVO2.
+
+## Criterio di salvataggio
+
+- Fascia iniziale 06:30–18:30, ora Europe/Rome; acquisizione `HD4K` 3840×2160 a 15 fps e segmenti H.265 SVO2 di 120 secondi. Il 4K della ZED X One supporta 15 fps; la risoluzione automatica può scegliere una modalità più bassa. [Modalità video Stereolabs](https://docs.stereolabs.com/docs/development/zed-sdk/modules/camera/frame-rate-and-latency).
+- Analisi a circa 4 fps dentro la ROI iniziale ricavata dai PNG (`view_oven_1.png`, `view_oven.png`). Movimento rispetto a sfondo e frame precedente, oppure persona/posa YOLO nella ROI, attivano la conservazione. Soglia movimento iniziale 0,003, soglia pixel 18, confidenza posa 0,25: parametri prudenti da verificare su un ciclo reale. Il movimento non è mai annullato dalla posa.
+- Ogni attivazione conserva i segmenti che intersecano i 120 secondi precedenti e i 180 successivi. Un segmento chiuso è promosso o scartato solo dopo che non può più ricadere nel margine iniziale di un'attivazione futura.
+- Se la ROI non è impostata o YOLO non è disponibile, salva tutto nella fascia per evitare falsi negativi silenziosi. Sotto 5 GB liberi interrompe e finalizza la registrazione; riprende solo quando torna spazio libero. Le clip salvate non vengono mai eliminate automaticamente.
+- Dopo un'interruzione elettrica i file temporanei in scrittura vengono marcati `interrupted` e lasciati sul disco. Vanno controllati manualmente. I file SVO2 chiusi sono riconciliati alla ripartenza.
+
+I parametri sono in `data/config.json` e possono essere modificati tramite API `PUT /api/config` con JSON completo; la pagina espone zona e orari. `motion_threshold`, margini e durata segmenti sono valori iniziali da calibrare su un video campione. La pagina mostra stato, ultimi errori, clip e log. Il registratore non crea un video unico dell'intera giornata.
+
+## Verifica hardware obbligatoria prima dell'uso operativo
+
+Sul dispositivo reale registrare un ciclo completo, un'assenza dell'operatore e un periodo inattivo. Riprodurre ogni SVO2 e controllare i frame nei punti di rotazione; la pagina segnala un `frame_gap` se il timestamp mostra un intervallo anomalo. Verificare spazio necessario, carico/temperatura, ROI e sensibilità. Simulare disconnessione camera, riavvio e disco quasi pieno. L'ambiente di sviluppo non dispone di ZED X One, ZED SDK o GPU Jetson: queste verifiche non possono essere concluse qui.
+
+## Sviluppo e test
+
+`python3 -m pytest -q` esegue i test con camera e posa simulate. `python3 -m zanella_record web --data-dir /tmp/zanella-test` avvia la pagina senza camera per provare l'interfaccia.

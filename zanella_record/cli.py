@@ -1,0 +1,145 @@
+"""Comandi per diagnosi, registrazione e pagina web."""
+from __future__ import annotations
+
+import argparse
+import importlib.metadata
+import logging
+import os
+import platform
+import shutil
+import subprocess
+import time
+import uuid
+from logging.handlers import RotatingFileHandler
+from pathlib import Path
+
+from .config import apply_scene, load
+
+
+def diagnostic(root: Path):
+    print(f"Python: {platform.python_version()}")
+    print(f"Sistema: {platform.platform()}")
+    for name in ("ultralytics", "torch", "torchvision", "numpy"):
+        try:
+            print(f"{name}: {importlib.metadata.version(name)}")
+        except importlib.metadata.PackageNotFoundError:
+            print(f"{name}: non installato")
+    try:
+        import torch
+        print(f"CUDA PyTorch: {'disponibile' if torch.cuda.is_available() else 'non disponibile'}")
+        if torch.cuda.is_available():
+            print(f"GPU PyTorch: {torch.cuda.get_device_name(0)}")
+    except Exception as exc:
+        print(f"CUDA PyTorch: non verificabile ({exc})")
+    try:
+        import cv2
+        print(f"OpenCV: {cv2.__version__}")
+    except Exception as exc:
+        print(f"OpenCV: non disponibile ({exc})")
+    for path in (Path("/etc/nv_tegra_release"), Path("/usr/local/zed/version.txt")):
+        print(f"{path}: {path.read_text().strip() if path.exists() else 'non trovato'}")
+    root.mkdir(parents=True, exist_ok=True)
+    for command in (["dpkg-query", "-W", "nvidia-jetpack", "nvidia-l4t-core"],
+                    ["nvpmodel", "-q"], ["df", "-h", str(root)], ["free", "-h"]):
+        try:
+            result = subprocess.run(command, capture_output=True, text=True, timeout=5)
+            print(f"{' '.join(command)}: {(result.stdout or result.stderr).strip()[:300]}")
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            print(f"{' '.join(command)}: {exc}")
+    try:
+        import pyzed.sl as sl
+        print(f"pyzed: disponibile; SDK {sl.Camera.get_sdk_version()}")
+        print(f"CameraOne: {hasattr(sl, 'CameraOne')}")
+        print(f"Modalità HD4K nello SDK: {hasattr(sl.RESOLUTION, 'HD4K')}")
+        if hasattr(sl, "CameraOne"):
+            try:
+                print(f"ZED X One rilevate: {sl.CameraOne.get_device_list()}")
+            except Exception as exc:
+                print(f"Elenco camere non disponibile: {exc}")
+    except Exception as exc:
+        print(f"pyzed: non disponibile ({exc})")
+    disk = shutil.disk_usage(root)
+    print(f"Disco: {disk.free / 1024**3:.2f} GB liberi su {disk.total / 1024**3:.2f} GB")
+    cfg = load(root / "config.json")
+    print(f"Acquisizione configurata: {cfg['resolution']} @ {cfg['fps']} fps")
+    print(f"ROI configurata: {cfg['roi']}")
+    model = Path(cfg["pose_model"])
+    if not model.is_absolute(): model = root / model
+    print(f"Modello YOLO: {model} ({'presente' if model.exists() else 'MANCANTE'})")
+    print(f"Directory dati: {root}")
+
+
+def probe_camera(root: Path, seconds: int):
+    """Registra due segmenti brevi e misura la continuità dei timestamp SDK."""
+    from .camera import ZedOneCamera
+
+    config = load(root / "config.json")
+    if shutil.disk_usage(root).free < config["min_free_gb"] * 1024**3:
+        raise SystemExit("Spazio libero sotto soglia: prova camera annullata")
+    folder = root / "probes"
+    folder.mkdir(parents=True, exist_ok=True)
+    try:
+        camera = ZedOneCamera(config["fps"], config["resolution"])
+    except Exception as exc:
+        raise SystemExit(f"Apertura camera fallita: {exc}") from exc
+    previous_stamp = None
+    try:
+        for number in (1, 2):
+            path = folder / f"probe_{time.strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:8]}_{number}.svo2"
+            frames = 0
+            gaps = []
+            shape = None
+            camera.start(path)
+            started = time.monotonic()
+            try:
+                while time.monotonic() - started < seconds:
+                    frame, stamp = camera.grab(image=shape is None)
+                    if frame is not None:
+                        shape = frame.shape
+                    if previous_stamp is not None:
+                        gaps.append((stamp - previous_stamp) / 1e6)
+                    previous_stamp = stamp
+                    frames += 1
+            finally:
+                elapsed = time.monotonic() - started
+                camera.stop()
+            print(f"Segmento {number}: {path}")
+            print(f"  frame={frames}, durata={elapsed:.2f}s, fps_effettivi={frames/elapsed:.2f}, immagine={shape}")
+            gap_limit = max(70, 1_600 / config["fps"])
+            print(f"  dimensione={path.stat().st_size / 1024**2:.1f} MiB, gap_iniziale={gaps[0] if gaps else 0:.1f} ms, gap_massimo={max(gaps, default=0):.1f} ms, gap_oltre_{gap_limit:.0f}ms={sum(g<=0 or g>gap_limit for g in gaps)}")
+        print("Controlla la riproducibilità dei due SVO2 prima dell'uso operativo.")
+    finally:
+        camera.close()
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Registrazione ZED X One")
+    parser.add_argument("command", choices=["diagnose", "probe-camera", "apply-scene", "record", "web"])
+    parser.add_argument("--data-dir", type=Path, default=Path(os.environ.get("ZANELLA_DATA_DIR", "./data")))
+    parser.add_argument("--seconds", type=int, default=10, help="secondi per segmento nella prova camera")
+    args = parser.parse_args(argv)
+    args.data_dir.mkdir(parents=True, exist_ok=True)
+    handlers = [logging.StreamHandler()]
+    if args.command not in ("diagnose", "apply-scene", "probe-camera"):
+        handlers.append(RotatingFileHandler(args.data_dir / f"{args.command}.log", maxBytes=5_000_000, backupCount=3))
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s", handlers=handlers)
+    if args.command == "diagnose":
+        diagnostic(args.data_dir)
+    elif args.command == "apply-scene":
+        config = apply_scene(args.data_dir / "config.json")
+        print(f"Scena applicata: {config['resolution']} @ {config['fps']} fps; ROI con {len(config['roi'])} punti")
+    elif args.command == "probe-camera":
+        if not 3 <= args.seconds <= 60:
+            parser.error("--seconds deve essere tra 3 e 60")
+        probe_camera(args.data_dir, args.seconds)
+    elif args.command == "record":
+        from .recorder import Recorder
+        Recorder(args.data_dir).run()
+    else:
+        from .web import serve
+        cfg = load(args.data_dir / "config.json")
+        serve(args.data_dir, cfg["web_host"], cfg["web_port"])
+
+
+if __name__ == "__main__":
+    main()
