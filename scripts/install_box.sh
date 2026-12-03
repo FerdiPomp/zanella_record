@@ -28,7 +28,7 @@ Path(sys.argv[1]).write_text("".join(
     f"{name}=={version(name)}\n" for name in ("torch", "torchvision", "numpy")
 ))
 PY
-.venv/bin/python -m pip install --constraint "$CONSTRAINTS_FILE" -e '.[pose]'
+.venv/bin/python -m pip install --constraint "$CONSTRAINTS_FILE" '.[pose]'
 .venv/bin/python -c 'import pyzed.sl, torch, torchvision, cv2, numpy, ultralytics'
 .venv/bin/python - <<'PY'
 import torch
