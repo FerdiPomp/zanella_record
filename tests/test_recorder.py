@@ -76,6 +76,7 @@ def test_rotation_and_low_disk_finalize(tmp_path, monkeypatch):
     rec.step()
     first_id = rec.segment_id
     rec.segment_start -= rec.config["segment_seconds"] + 1
+    rec.next_analysis = 0
     rec.step()
     assert rec.segment_id != first_id
     assert rec.catalog.db.execute("SELECT state FROM segments WHERE id=?", (first_id,)).fetchone()[0] == "closed"
@@ -85,4 +86,26 @@ def test_rotation_and_low_disk_finalize(tmp_path, monkeypatch):
     assert rec.camera is None and rec.segment_id is None
     assert rec.catalog.statuses()["state"] == "disco pieno"
     assert rec.catalog.db.execute("SELECT COUNT(*) FROM segments WHERE state='closed'").fetchone()[0] == 2
+    rec.catalog.close()
+
+
+def test_rotation_waits_until_observed_activity_ends(tmp_path, monkeypatch):
+    monkeypatch.setattr("zanella_record.recorder.in_schedule", lambda *_: True)
+    rec = Recorder(tmp_path, camera_factory=FakeCamera, pose_factory=FakePose)
+    rec._disk_ok = lambda: True
+    rec.step()
+    first_id = rec.segment_id
+    rec.motion.detect = lambda *_: (True, 0.1)
+    rec.segment_start -= rec.config["segment_seconds"] + 1
+    rec.next_analysis = 0
+    rec.step()
+    assert rec.segment_id == first_id
+    assert rec.last_observed_activity > 0
+
+    rec.motion.detect = lambda *_: (False, 0.0)
+    rec.last_observed_activity = time.time() - rec.config["post_seconds"] - 1
+    rec.next_analysis = 0
+    rec.step()
+    assert rec.segment_id != first_id
+    rec._close_camera()
     rec.catalog.close()

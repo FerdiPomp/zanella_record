@@ -43,6 +43,7 @@ class Recorder:
         self.next_disk = 0.0
         self.disk_ok = True
         self.last_activity = 0.0
+        self.last_observed_activity = 0.0
         self.stop_requested = False
         self.started_fps = None
         self.started_resolution = None
@@ -152,6 +153,8 @@ class Recorder:
         pose_active = pose_result is not None and now - pose_result[0] < 5 and pose_result[1]
         pose_healthy = pose_success > 0 and now - pose_success < 15 and not pose_error
         fail_open = roi is None or not pose_healthy
+        if active_motion or pose_active:
+            self.last_observed_activity = now
         if (fail_open and scheduled) or active_motion or pose_active:
             # Riduce le scritture SQLite; la finestra precedente copre gli intervalli.
             if now - self.last_activity >= 1.0:
@@ -190,9 +193,6 @@ class Recorder:
             self._begin_segment()
             self.next_analysis = 0
         now = time.time()
-        if now - self.segment_start >= self.config["segment_seconds"]:
-            self._finish_segment()
-            self._begin_segment()
         need_image = now >= self.next_analysis
         frame, stamp = self.camera.grab(need_image)
         if self.last_frame_ns is not None:
@@ -209,6 +209,11 @@ class Recorder:
             self._analyse(frame, now, scheduled)
             if now >= self.next_status:
                 self._save_snapshot(frame)
+            if (now - self.segment_start >= self.config["segment_seconds"]
+                    and now - self.last_observed_activity >= self.config["post_seconds"]):
+                # La rotazione ferma il grab: farla solo dopo un frame analizzato inattivo.
+                self._finish_segment()
+                self._begin_segment()
         if now >= self.next_status:
             self.catalog.status("last_frame", datetime.now(timezone.utc).isoformat())
             self.catalog.reconcile(now, self.config["pre_seconds"])

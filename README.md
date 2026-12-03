@@ -4,7 +4,7 @@ Tool di raccolta SVO2 per una ZED X One su ZED Box Mini. Registra segmenti tempo
 
 ## Preparazione della Box
 
-1. Copiare questa cartella sulla Box. La diagnosi del 3 dicembre 2026 ha confermato JetPack 6.2.1/L4T 36.4.7, Python 3.10, ZED SDK 5.0.7, `CameraOne` e la camera; mancano PyTorch e Torchvision. Con la postazione ferma, eseguire prima `python3 -m zanella_record probe-camera --data-dir ./data --seconds 10`: la prova richiede solo lo ZED SDK già presente. Se 4K/15 fps e i due SVO2 risultano corretti, creare la venv e installare i wheel Jetson per CUDA 12.6:
+1. Copiare questa cartella sulla Box. La diagnosi del 3 dicembre 2026 ha confermato JetPack 6.2.1/L4T 36.4.7, Python 3.10, ZED SDK 5.0.7, `CameraOne` e la camera; mancano PyTorch e Torchvision. `probe-camera` e `inspect-probes` hanno confermato 4K/15 fps e la leggibilità dei due SVO2; hanno anche misurato i gap descritti sotto. Il registratore aggiornato rinvia la rotazione durante l'attività rilevata. Creare la venv e installare i wheel Jetson per CUDA 12.6:
 
    ```bash
    python3 -m venv --system-site-packages .venv
@@ -38,9 +38,10 @@ sudo journalctl -u zanella-record -f
 
 ## Criterio di salvataggio
 
-- Fascia iniziale 06:30–18:30, ora Europe/Rome; acquisizione `HD4K` 3840×2160 a 15 fps e segmenti H.265 SVO2 di 120 secondi. Il 4K della ZED X One supporta 15 fps; la risoluzione automatica può scegliere una modalità più bassa. [Modalità video Stereolabs](https://docs.stereolabs.com/docs/development/zed-sdk/modules/camera/frame-rate-and-latency).
+- Fascia iniziale 06:30–18:30, ora Europe/Rome; acquisizione `HD4K` 3840×2160 a 15 fps e segmenti H.265 SVO2 di almeno 120 secondi. Il 4K della ZED X One supporta 15 fps; la risoluzione automatica può scegliere una modalità più bassa. [Modalità video Stereolabs](https://docs.stereolabs.com/docs/development/zed-sdk/modules/camera/frame-rate-and-latency).
 - Analisi a circa 4 fps dentro la ROI iniziale ricavata dai PNG (`view_oven_1.png`, `view_oven.png`). Movimento rispetto a sfondo e frame precedente, oppure persona/posa YOLO nella ROI, attivano la conservazione. Soglia movimento iniziale 0,003, soglia pixel 18, confidenza posa 0,25: parametri prudenti da verificare su un ciclo reale. Il movimento non è mai annullato dalla posa.
 - Ogni attivazione conserva i segmenti che intersecano i 120 secondi precedenti e i 180 successivi. Un segmento chiuso è promosso o scartato solo dopo che non può più ricadere nel margine iniziale di un'attivazione futura.
+- La prova reale del 3 dicembre 2026 ha mostrato 200 ms di gap all'inizio di ogni SVO2 e 333 ms fra due SVO2; entrambi contengono i 150 frame acquisiti. Per questo la rotazione dopo 120 s viene rimandata finché movimento o posa indicano attività e per i 180 s successivi. Rimane possibile un gap se un'azione inizia proprio durante una rotazione inattiva o dopo un'assenza dell'operatore più lunga del margine. Verificare su un ciclo completo prima dell'uso operativo.
 - Se la ROI non è impostata o YOLO non è disponibile, salva tutto nella fascia per evitare falsi negativi silenziosi. Sotto 5 GB liberi interrompe e finalizza la registrazione; riprende solo quando torna spazio libero. Le clip salvate non vengono mai eliminate automaticamente.
 - Dopo un'interruzione elettrica i file temporanei in scrittura vengono marcati `interrupted` e lasciati sul disco. Vanno controllati manualmente. I file SVO2 chiusi sono riconciliati alla ripartenza.
 
